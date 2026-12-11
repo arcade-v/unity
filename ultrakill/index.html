@@ -2,102 +2,344 @@
 <html lang="en-us">
 
 <head>
-    <base href="https://cdn.jsdelivr.net/gh/arcade-v/unity@main/ultrakill/">
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <title>Unity WebGL Player | ULTRAKILL</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans&display=swap" rel="stylesheet">
+
     <style>
         html,
         body {
             margin: 0;
             padding: 0;
             overflow: hidden;
-            height: 100%;
             width: 100%;
+            height: 100%;
+      background: transparent;
         }
 
         #unity-container {
             width: 100%;
             height: 100%;
             position: fixed;
-            top: 0;
+            inset: 0;
+        }
+
+        #unity-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border: 0;
+            outline: none;
+            touch-action: none;
+        }
+
+        #loading-text {
+            position: fixed;
+            z-index: 10;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-family: 'Pixelify Sans', cursive;
+            font-size: 40px;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        #loading-status {
+            position: fixed;
+            z-index: 11;
+            bottom: 20px;
             left: 0;
+            width: 100%;
+            color: white;
+            font-family: 'Pixelify Sans', cursive;
+            font-size: 18px;
+            text-align: center;
+            pointer-events: none;
         }
     </style>
 </head>
 
-<body style="text-align: center; padding: 0; border: 0; margin: 0;">
-    <div id='loading-text' style="color: black; font-family: cursive; font-size: 48px; text-align: center; margin-top: 20px;">LOADING...</div>
-    <canvas id="unity-canvas" tabindex="-1" hidden></canvas>
-    <script src="Build/9853637125e801e9aae48e78dbbdcfca.loader.js"></script>
+<body>
+    <div id="unity-container">
+        <div id="loading-text">LOADING ULTRAKILL...</div>
+        <div id="loading-status">INITIALIZING</div>
+        <canvas id="unity-canvas" tabindex="-1"></canvas>
+    </div>
+
     <script>
-        var canvas = document.querySelector("#unity-canvas");
-        if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-            // Mobile device style: fill the whole browser client area with the game canvas:
-            var meta = document.createElement('meta');
-            meta.name = 'viewport';
-            meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
-            document.getElementsByTagName('head')[0].appendChild(meta);
-            canvas.style.width = "100%";
-            canvas.style.height = "100%";
-            canvas.style.position = "fixed";
-            document.body.style.textAlign = "left";
-        } else {
-            function resizeCanvas() {
-                canvas.width = window.innerWidth;
-                canvas.height = window.innerHeight;
-                canvas.style.width = window.innerWidth + "px";
-                canvas.style.height = window.innerHeight + "px";
-            }
-            resizeCanvas();
-            window.addEventListener('resize', resizeCanvas);
+        const repoBases = [
+            "https://cdn.jsdelivr.net/gh/arcade-v/unity@main/ultrakill/",
+            "https://fastly.jsdelivr.net/gh/arcade-v/unity@main/ultrakill/",
+            "https://testingcf.jsdelivr.net/gh/arcade-v/unity@main/ultrakill/",
+            "https://gcore.jsdelivr.net/gh/arcade-v/unity@main/ultrakill/",
+            "https://raw.githack.com/arcade-v/unity/main/ultrakill/",
+            "https://raw.githubusercontent.com/arcade-v/unity/refs/heads/main/ultrakill/"
+        ];
+
+        const loaderFile =
+            "Build/9853637125e801e9aae48e78dbbdcfca.loader.js";
+
+        const dataFile =
+            "Build/2facc552a7176a3c4f6184e293ead869.data.unityweb";
+
+        const frameworkFile =
+            "Build/372c51523da4553ad9ad6740d46ef615.framework.js.unityweb";
+
+        const wasmFile =
+            "Build/4316a55f7504875581587d5c75896d34.wasm.unityweb";
+
+        const dataParts = Array.from(
+            { length: 3 },
+            (_, i) => dataFile + ".part" + (i + 1)
+        );
+
+        const canvas = document.getElementById("unity-canvas");
+        const loadingText = document.getElementById("loading-text");
+        const loadingStatus = document.getElementById("loading-status");
+
+        const blobUrls = [];
+        let gameInstance = null;
+
+        function setStatus(message) {
+            loadingStatus.textContent = message;
+            console.log("[ULTRAKILL]", message);
         }
 
-        function mergeFiles(fileParts) {
-            return new Promise((resolve, reject) => {
-                let buffers = [];
+        function getFallbackUrls(path) {
+            return repoBases.map(base => base + path);
+        }
 
-                function fetchPart(index) {
-                    if (index >= fileParts.length) {
-                        let mergedBlob = new Blob(buffers);
-                        let mergedFileUrl = URL.createObjectURL(mergedBlob);
-                        resolve(mergedFileUrl);
-                        return;
+        async function fetchWithFallback(path) {
+            let lastError;
+
+            for (const url of getFallbackUrls(path)) {
+                try {
+                    setStatus("FETCHING: " + path.split("/").pop());
+
+                    const response = await fetch(url, {
+                        cache: "no-store"
+                    });
+
+                    if (!response.ok) {
+                        throw new Error("HTTP " + response.status);
                     }
-                    fetch(fileParts[index]).then((response) => response.arrayBuffer()).then((data) => {
-                        buffers.push(data);
-                        fetchPart(index + 1);
-                    }).catch(reject);
+
+                    const data = await response.arrayBuffer();
+
+                    if (!data.byteLength) {
+                        throw new Error("Empty response");
+                    }
+
+                    console.log("Loaded:", url);
+                    return data;
+
+                } catch (error) {
+                    console.warn("CDN failed:", url, error);
+                    lastError = error;
                 }
-                fetchPart(0);
-            });
+            }
+
+            throw new Error(
+                "All CDN mirrors failed for " + path +
+                ". Last error: " + lastError
+            );
         }
 
-        function getParts(file, start, end) {
-            let parts = [];
-            for (let i = start; i <= end; i++) {
-                parts.push(file + ".part" + i);
+        async function loadScriptWithFallback(path) {
+            let lastError;
+
+            for (const url of getFallbackUrls(path)) {
+                try {
+                    await new Promise((resolve, reject) => {
+                        const script = document.createElement("script");
+
+                        script.src = url;
+                        script.async = true;
+
+                        script.onload = resolve;
+                        script.onerror = () => {
+                            script.remove();
+                            reject(new Error("Failed to load " + url));
+                        };
+
+                        document.head.appendChild(script);
+                    });
+
+                    console.log("Loaded script:", url);
+                    return;
+
+                } catch (error) {
+                    console.warn("Script CDN failed:", url, error);
+                    lastError = error;
+                }
             }
-            return parts;
+
+            throw lastError || new Error("Could not load " + path);
         }
-        Promise.all([
-            mergeFiles(getParts("Build/2facc552a7176a3c4f6184e293ead869.data.unityweb", 1, 3))
-        ]).then(([dataUrl]) => {
-            document.querySelector("#unity-canvas").hidden = false;
-            createUnityInstance(document.querySelector("#unity-canvas"), {
-                dataUrl: dataUrl,
-                frameworkUrl: "Build/372c51523da4553ad9ad6740d46ef615.framework.js.unityweb",
-                codeUrl: "Build/4316a55f7504875581587d5c75896d34.wasm.unityweb",
-                streamingAssetsUrl: "https://cdn.jsdelivr.net/gh/arcade-v/unity@main/ultrakill/StreamingAssets",
-                companyName: "Hakita",
-                productName: "ULTRAKILL",
-                productVersion: "1.0",
-                // matchWebGLToCanvasSize: false, // Uncomment this to separately control WebGL canvas render size and DOM element size.
-                // devicePixelRatio: 1, // Uncomment this to override low DPI rendering on high DPI displays.
-            }).then((e) => {
-                document.querySelector("#loading-text").remove();
+
+        async function mergeFiles(fileParts) {
+            const buffers = [];
+
+            for (let i = 0; i < fileParts.length; i++) {
+                setStatus(
+                    "DOWNLOADING DATA: " +
+                    (i + 1) + "/" + fileParts.length
+                );
+
+                const buffer = await fetchWithFallback(fileParts[i]);
+                buffers.push(buffer);
+            }
+
+            const mergedBlob = new Blob(buffers, {
+                type: "application/octet-stream"
             });
+
+            const mergedUrl = URL.createObjectURL(mergedBlob);
+            blobUrls.push(mergedUrl);
+
+            return mergedUrl;
+        }
+
+        function resizeCanvas() {
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+
+            canvas.style.width = width + "px";
+            canvas.style.height = height + "px";
+
+            if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
+                canvas.width = width;
+                canvas.height = height;
+            }
+        }
+
+        window.addEventListener("resize", resizeCanvas);
+        resizeCanvas();
+
+        function showError(error) {
+            console.error("ULTRAKILL loading error:", error);
+
+            loadingText.textContent = "FAILED TO LOAD ULTRAKILL";
+            loadingStatus.textContent =
+                error && error.message
+                    ? error.message
+                    : String(error);
+
+            loadingStatus.style.color = "#ff5555";
+            loadingStatus.style.padding = "0 20px";
+            loadingStatus.style.boxSizing = "border-box";
+            loadingStatus.style.overflowWrap = "anywhere";
+        }
+
+        async function startGame() {
+            try {
+                setStatus("LOADING UNITY LOADER...");
+
+                await loadScriptWithFallback(loaderFile);
+
+                if (typeof createUnityInstance !== "function") {
+                    throw new Error(
+                        "Unity loader loaded, but createUnityInstance is missing."
+                    );
+                }
+
+                setStatus("MERGING GAME DATA...");
+
+                const dataUrl = await mergeFiles(dataParts);
+
+                const config = {
+                    dataUrl: dataUrl,
+
+                    frameworkUrl: await getWorkingFileUrl(frameworkFile),
+                    codeUrl: await getWorkingFileUrl(wasmFile),
+
+                    streamingAssetsUrl:
+                        repoBases[0] + "StreamingAssets",
+
+                    companyName: "Hakita",
+                    productName: "ULTRAKILL",
+                    productVersion: "1.0",
+
+                    showBanner: function (message, type) {
+                        console.warn(
+                            "Unity banner (" + type + "):",
+                            message
+                        );
+                    }
+                };
+
+                setStatus("STARTING GAME...");
+
+                canvas.hidden = false;
+
+                gameInstance = await createUnityInstance(
+                    canvas,
+                    config,
+                    function (progress) {
+                        const percent = Math.round(progress * 100);
+                        setStatus("LOADING: " + percent + "%");
+                    }
+                );
+
+                loadingText.remove();
+                loadingStatus.remove();
+
+                resizeCanvas();
+
+                console.log("ULTRAKILL loaded successfully.");
+
+            } catch (error) {
+                showError(error);
+            }
+        }
+
+        async function getWorkingFileUrl(path) {
+            let lastError;
+
+            for (const url of getFallbackUrls(path)) {
+                try {
+                    const response = await fetch(url, {
+                        cache: "no-store"
+                    });
+
+                    if (!response.ok) {
+                        throw new Error("HTTP " + response.status);
+                    }
+
+                    const data = await response.arrayBuffer();
+
+                    if (!data.byteLength) {
+                        throw new Error("Empty response");
+                    }
+
+                    console.log("Verified:", url);
+                    return url;
+
+                } catch (error) {
+                    console.warn("CDN file failed:", url, error);
+                    lastError = error;
+                }
+            }
+
+            throw new Error(
+                "Could not retrieve " + path +
+                ". Last error: " + lastError
+            );
+        }
+
+        window.addEventListener("pagehide", () => {
+            for (const url of blobUrls) {
+                URL.revokeObjectURL(url);
+            }
         });
+
+        startGame();
     </script>
 </body>
 

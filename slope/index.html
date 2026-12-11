@@ -2,23 +2,26 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <base href="https://cdn.jsdelivr.net/gh/arcade-v/unity/slope/">
-
-    <link rel="stylesheet" href="TemplateData/style.css">
-    <script src="TemplateData/UnityProgress.js"></script>
-    <script src="TemplateData/unityloader41.js"></script>
-
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Slope</title>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&display=swap"
+    rel="stylesheet"
+  >
     <style>
-        html, body {
+        html,
+        body {
             margin: 0;
             padding: 0;
             height: 100%;
             width: 100%;
             overflow: hidden;
-            background: black;
+            background: transparent;
         }
 
         .webgl-content {
+            position: fixed;
+            inset: 0;
             height: 100%;
             width: 100%;
         }
@@ -26,28 +29,240 @@
         #gameContainer {
             height: 100%;
             width: 100%;
+            position: relative;
+        }
+
+        #loading-text {
+            position: fixed;
+            z-index: 100;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-family: 'Pixelify Sans', monospace !important;
+            font-size: 32px;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        #error-text {
+            position: fixed;
+            z-index: 101;
+            bottom: 20px;
+            left: 0;
+            width: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            color: #ff5555;
+            font-family: 'Pixelify Sans', monospace !important;
+            text-align: center;
+            overflow-wrap: anywhere;
         }
     </style>
-
-    <script>
-        var gameInstance = UnityLoader.instantiate(
-            "gameContainer",
-            "Build/slope.json",
-            {
-                onProgress: UnityProgress,
-                Module: {
-                    onRuntimeInitialized: function () {
-                        UnityProgress(gameInstance, "complete");
-                    }
-                }
-            }
-        );
-    </script>
 </head>
 
 <body>
     <div class="webgl-content">
         <div id="gameContainer"></div>
     </div>
+
+    <div id="loading-text">LOADING SLOPE...</div>
+    <div id="error-text"></div>
+
+    <script>
+        const repoBases = [
+            "https://cdn.jsdelivr.net/gh/arcade-v/unity@main/slope/",
+            "https://fastly.jsdelivr.net/gh/arcade-v/unity@main/slope/",
+            "https://testingcf.jsdelivr.net/gh/arcade-v/unity@main/slope/",
+            "https://gcore.jsdelivr.net/gh/arcade-v/unity@main/slope/",
+            "https://raw.githack.com/arcade-v/unity/main/slope/",
+            "https://raw.githubusercontent.com/arcade-v/unity/refs/heads/main/slope/"
+        ];
+
+        const container = document.getElementById("gameContainer");
+        const loadingText = document.getElementById("loading-text");
+        const errorText = document.getElementById("error-text");
+
+        let gameInstance = null;
+
+        function getFallbackUrls(path) {
+            return repoBases.map(base => base + path);
+        }
+
+        function showError(error) {
+            console.error("Slope loading error:", error);
+
+            loadingText.textContent = "FAILED TO LOAD SLOPE";
+            errorText.textContent =
+                error && error.message ? error.message : String(error);
+        }
+
+        function loadScriptWithFallback(path) {
+            return new Promise(async (resolve, reject) => {
+                let lastError;
+
+                for (const url of getFallbackUrls(path)) {
+                    try {
+                        await new Promise((res, rej) => {
+                            const script = document.createElement("script");
+
+                            script.src = url;
+                            script.async = false;
+
+                            script.onload = res;
+                            script.onerror = () => {
+                                script.remove();
+                                rej(new Error("Failed to load " + url));
+                            };
+
+                            document.head.appendChild(script);
+                        });
+
+                        console.log("Loaded script:", url);
+                        resolve(url);
+                        return;
+
+                    } catch (error) {
+                        console.warn("Script CDN failed:", url, error);
+                        lastError = error;
+                    }
+                }
+
+                reject(lastError || new Error("Could not load " + path));
+            });
+        }
+
+        async function loadStylesheetWithFallback(path) {
+            let lastError;
+
+            for (const url of getFallbackUrls(path)) {
+                try {
+                    const response = await fetch(url, {
+                        cache: "no-store"
+                    });
+
+                    if (!response.ok) {
+                        throw new Error("HTTP " + response.status);
+                    }
+
+                    const css = await response.text();
+
+                    const style = document.createElement("style");
+                    style.textContent = css;
+                    document.head.appendChild(style);
+
+                    console.log("Loaded stylesheet:", url);
+                    return;
+
+                } catch (error) {
+                    console.warn("Stylesheet CDN failed:", url, error);
+                    lastError = error;
+                }
+            }
+
+            throw lastError || new Error("Could not load " + path);
+        }
+
+        async function getWorkingBuildUrl(path) {
+            let lastError;
+
+            for (const url of getFallbackUrls(path)) {
+                try {
+                    const response = await fetch(url, {
+                        cache: "no-store"
+                    });
+
+                    if (!response.ok) {
+                        throw new Error("HTTP " + response.status);
+                    }
+
+                    console.log("Verified build file:", url);
+                    return url;
+
+                } catch (error) {
+                    console.warn("Build CDN failed:", url, error);
+                    lastError = error;
+                }
+            }
+
+            throw lastError || new Error("Could not find " + path);
+        }
+
+        async function startGame() {
+            try {
+                loadingText.textContent = "LOADING SLOPE...";
+
+                await loadStylesheetWithFallback("TemplateData/style.css");
+
+                await loadScriptWithFallback(
+                    "TemplateData/UnityProgress.js"
+                );
+
+                if (typeof UnityProgress !== "function") {
+                    throw new Error("UnityProgress failed to initialize.");
+                }
+
+                await loadScriptWithFallback(
+                    "TemplateData/unityloader41.js"
+                );
+
+                if (
+                    typeof UnityLoader === "undefined" ||
+                    typeof UnityLoader.instantiate !== "function"
+                ) {
+                    throw new Error("UnityLoader failed to initialize.");
+                }
+
+                const buildUrl = await getWorkingBuildUrl("Build/slope.json");
+
+                loadingText.textContent = "STARTING SLOPE...";
+
+                gameInstance = UnityLoader.instantiate(
+                    "gameContainer",
+                    buildUrl,
+                    {
+                        onProgress: function (instance, progress) {
+                            UnityProgress(instance, progress);
+
+                            if (typeof progress === "number") {
+                                loadingText.textContent =
+                                    "LOADING SLOPE... " +
+                                    Math.round(progress * 100) + "%";
+                            }
+
+                            if (progress === 1) {
+                                loadingText.remove();
+                            }
+                        },
+
+                        Module: {
+                            onRuntimeInitialized: function () {
+                                console.log("Slope runtime initialized.");
+
+                                if (gameInstance) {
+                                    UnityProgress(gameInstance, "complete");
+                                }
+
+                                loadingText.remove();
+                            }
+                        }
+                    }
+                );
+
+            } catch (error) {
+                showError(error);
+            }
+        }
+
+        window.addEventListener("resize", function () {
+            if (gameInstance && gameInstance.Module) {
+                // The Unity loader manages its own canvas sizing.
+            }
+        });
+
+        startGame();
+    </script>
 </body>
+
 </html>

@@ -1,133 +1,424 @@
 <!DOCTYPE html>
 <html lang="en-us">
+
 <head>
-    <base href="https://cdn.jsdelivr.net/gh/arcade-v/unity@main/deltatraveler/">
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <title>Unity Web Player | DELTATRAVELER</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans&display=swap" rel="stylesheet">
+
     <style>
-        html, body {
+        html,
+        body {
             margin: 0;
             padding: 0;
             border: 0;
             height: 100%;
             width: 100%;
             overflow: hidden;
-            background: #1F1F20;
+      background: transparent;
         }
+
+        #unity-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+
         #unity-canvas {
             display: block;
-            background: #1F1F20;
+            width: 100%;
+            height: 100%;
+            border: 0;
+            outline: none;
+      background: transparent;
+            touch-action: none;
+        }
+
+        #loading-text {
+            position: fixed;
+            z-index: 10;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            box-sizing: border-box;
+            color: white;
+            font-family: 'Pixelify Sans', cursive;
+            font-size: 32px;
+            text-align: center;
+            overflow-wrap: anywhere;
+            pointer-events: none;
+        }
+
+        #loading-status {
+            position: fixed;
+            z-index: 11;
+            bottom: 20px;
+            left: 0;
+            width: 100%;
+            padding: 0 12px;
+            box-sizing: border-box;
+            color: white;
+            font-family: 'Pixelify Sans', cursive;
+            font-size: 17px;
+            text-align: center;
+            overflow-wrap: anywhere;
+            pointer-events: none;
         }
     </style>
 </head>
+
 <body>
-    <div id="loading-text" style="color: white; font-size: 48px; font-family: cursive; text-align: center; margin-top: 20px;">LOADING...</div>
-    <canvas id="unity-canvas" tabindex="-1"></canvas>
-    
-    <script src="Build/DELTAWEBGL.loader.js"></script>
+    <div id="unity-container">
+        <div id="loading-text">LOADING DELTATRAVELER...</div>
+        <div id="loading-status">INITIALIZING</div>
+        <canvas id="unity-canvas" tabindex="-1"></canvas>
+    </div>
+
     <script>
-        const canvas = document.querySelector("#unity-canvas");
+        const repoBases = [
+            "https://cdn.jsdelivr.net/gh/arcade-v/unity@main/deltatraveler/",
+            "https://fastly.jsdelivr.net/gh/arcade-v/unity@main/deltatraveler/",
+            "https://testingcf.jsdelivr.net/gh/arcade-v/unity@main/deltatraveler/",
+            "https://gcore.jsdelivr.net/gh/arcade-v/unity@main/deltatraveler/",
+            "https://raw.githack.com/arcade-v/unity/main/deltatraveler/",
+            "https://raw.githubusercontent.com/arcade-v/unity/refs/heads/main/deltatraveler/"
+        ];
 
-        function resizeCanvas() {
-            canvas.style.width = window.innerWidth + "px";
-            canvas.style.height = window.innerHeight + "px";
-	    canvas.width = window.innerWidth;
-            canvas.height = window.innerHeight;
-            canvas.style.position = "fixed";
+        const loaderFile = "Build/DELTAWEBGL.loader.js";
+        const frameworkFile = "Build/DELTAWEBGL.framework.js.unityweb";
 
-            // For mobile viewport scaling
-            let meta = document.querySelector("meta[name=viewport]");
-            if (!meta) {
-                meta = document.createElement('meta');
-                meta.name = 'viewport';
-                document.head.appendChild(meta);
-            }
-            meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
-        }
+        const dataFile = "Build/DELTAWEBGL.data.unityweb";
+        const wasmFile = "Build/DELTAWEBGL.wasm.unityweb";
 
-        window.addEventListener('resize', resizeCanvas);
-        window.addEventListener('load', resizeCanvas);
+        const canvas = document.getElementById("unity-canvas");
+        const loadingText = document.getElementById("loading-text");
+        const loadingStatus = document.getElementById("loading-status");
 
-        const loadingText = document.querySelector("#loading-text");
-        let totalBytes = 256389429;
+        const blobUrls = [];
+
+        const TOTAL_BYTES = 256389429;
         let loadedBytes = 0;
 
+        function setStatus(message) {
+            loadingStatus.textContent = message;
+            console.log("[DELTATRAVELER]", message);
+        }
+
         function formatSize(bytes) {
-            if (bytes > 1024*1024*1024) return (bytes / (1024*1024*1024)).toFixed(2) + " GB";
-            if (bytes > 1024*1024) return (bytes / (1024*1024)).toFixed(2) + " MB";
-            if (bytes > 1024) return (bytes / 1024).toFixed(2) + " KB";
+            if (bytes >= 1024 * 1024 * 1024) {
+                return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+            }
+
+            if (bytes >= 1024 * 1024) {
+                return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+            }
+
+            if (bytes >= 1024) {
+                return (bytes / 1024).toFixed(2) + " KB";
+            }
+
             return bytes + " B";
         }
 
-        async function getSize(url) {
-            try {
-                const res = await fetch(url, { method: "HEAD" });
-                return parseInt(res.headers.get("Content-Length") || "0", 10);
-            } catch { return 0; }
+        function updateProgress() {
+            const percent = TOTAL_BYTES > 0
+                ? Math.min(100, loadedBytes / TOTAL_BYTES * 100)
+                : 0;
+
+            loadingText.textContent =
+                "LOADING... " +
+                formatSize(loadedBytes) +
+                " / " +
+                formatSize(TOTAL_BYTES) +
+                " (" +
+                percent.toFixed(1) +
+                "%)";
         }
 
-        async function fetchWithProgress(url) {
-            const response = await fetch(url);
-            const reader = response.body.getReader();
-            let chunks = [], received = 0;
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                received += value.length;
-                loadedBytes += value.length;
-                chunks.push(value);
-                const doneText = formatSize(loadedBytes);
-                const totalText = formatSize(totalBytes);
-                const percent = totalBytes > 0 ? ((loadedBytes / totalBytes) * 100).toFixed(1) : "?";
-                loadingText.textContent = `LOADING... ${doneText} / ${totalText} (${percent}%)`;
-            }
-            let fullBuffer = new Uint8Array(received);
-            let offset = 0;
-            for (let chunk of chunks) {
-                fullBuffer.set(chunk, offset);
-                offset += chunk.length;
-            }
-            return fullBuffer.buffer;
+        function getFallbackUrls(path) {
+            return repoBases.map(base => base + path);
         }
 
-        async function mergeFiles(parts) {
-            const buffers = await Promise.all(parts.map(fetchWithProgress));
-            return URL.createObjectURL(new Blob(buffers));
+        async function fetchWithFallback(path) {
+            let lastError;
+
+            for (const url of getFallbackUrls(path)) {
+                try {
+                    const response = await fetch(url, {
+                        cache: "no-store"
+                    });
+
+                    if (!response.ok) {
+                        throw new Error("HTTP " + response.status);
+                    }
+
+                    if (!response.body) {
+                        throw new Error("Response has no readable body");
+                    }
+
+                    console.log("Downloading:", url);
+
+                    const reader = response.body.getReader();
+                    const chunks = [];
+                    let received = 0;
+
+                    while (true) {
+                        const { done, value } = await reader.read();
+
+                        if (done) break;
+
+                        chunks.push(value);
+                        received += value.byteLength;
+                        loadedBytes += value.byteLength;
+
+                        updateProgress();
+                    }
+
+                    if (received === 0) {
+                        throw new Error("Empty file received");
+                    }
+
+                    const result = new Uint8Array(received);
+                    let offset = 0;
+
+                    for (const chunk of chunks) {
+                        result.set(chunk, offset);
+                        offset += chunk.byteLength;
+                    }
+
+                    console.log(
+                        "Downloaded:",
+                        path,
+                        formatSize(received)
+                    );
+
+                    return result.buffer;
+
+                } catch (error) {
+                    console.warn("CDN failed:", url, error);
+                    lastError = error;
+                }
+            }
+
+            throw new Error(
+                "All CDN mirrors failed for " + path +
+                ". Last error: " + lastError
+            );
+        }
+
+        async function loadScriptWithFallback(path) {
+            let lastError;
+
+            for (const url of getFallbackUrls(path)) {
+                try {
+                    await new Promise((resolve, reject) => {
+                        const script = document.createElement("script");
+
+                        script.src = url;
+                        script.async = true;
+                        script.onload = resolve;
+                        script.onerror = () => {
+                            script.remove();
+                            reject(new Error("Failed to load " + url));
+                        };
+
+                        document.head.appendChild(script);
+                    });
+
+                    console.log("Loaded script:", url);
+                    return;
+
+                } catch (error) {
+                    console.warn("Script CDN failed:", url, error);
+                    lastError = error;
+                }
+            }
+
+            throw lastError || new Error("Could not load " + path);
         }
 
         function getParts(file, count) {
-            let parts = [];
-            for (let i = 1; i <= count; i++) parts.push(file + ".part" + i);
+            const parts = [];
+
+            for (let i = 1; i <= count; i++) {
+                parts.push(file + ".part" + i);
+            }
+
             return parts;
         }
 
-        (async () => {
-            const dataParts = getParts("Build/DELTAWEBGL.data.unityweb", 9);
-            const wasmParts = getParts("Build/DELTAWEBGL.wasm.unityweb", 5);
-            const [dataUrl, wasmUrl] = await Promise.all([
-                mergeFiles(dataParts),
-                mergeFiles(wasmParts)
-            ]);
-setInterval(() => {
-  resizeCanvas();
-}, 1000);
+        async function mergeFiles(parts) {
+            const buffers = [];
 
-            createUnityInstance(canvas, {
-                arguments: [],
-                dataUrl: dataUrl,
-                frameworkUrl: "Build/DELTAWEBGL.framework.js.unityweb",
-                codeUrl: wasmUrl,
-				streamingAssetsUrl: "https://cdn.jsdelivr.net/gh/arcade-v/unity@main/deltatraveler/StreamingAssets",
-				companyName: "RynoGG",
-                productName: "DELTATRAVELER",
-                productVersion: "3.0.12.0111",
-    // optional: set fullscreen scaling mode
-    matchWebGLToCanvasSize: true
-            }).then(() => {
-                loadingText.remove();
-resizeCanvas();
+            for (let i = 0; i < parts.length; i++) {
+                setStatus(
+                    "DOWNLOADING " +
+                    (parts[i].includes(".data.") ? "DATA" : "WASM") +
+                    " PART " +
+                    (i + 1) +
+                    "/" +
+                    parts.length
+                );
+
+                buffers.push(await fetchWithFallback(parts[i]));
+            }
+
+            const blob = new Blob(buffers, {
+                type: "application/octet-stream"
             });
-        })();
+
+            const blobUrl = URL.createObjectURL(blob);
+            blobUrls.push(blobUrl);
+
+            return blobUrl;
+        }
+
+        function resizeCanvas() {
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+
+            canvas.style.width = width + "px";
+            canvas.style.height = height + "px";
+
+            // Keep the backing resolution synchronized with the display.
+            canvas.width = width;
+            canvas.height = height;
+        }
+
+        window.addEventListener("resize", resizeCanvas);
+
+        function showError(error) {
+            console.error("DELTATRAVELER loading error:", error);
+
+            loadingText.textContent = "FAILED TO LOAD DELTATRAVELER";
+            loadingStatus.textContent =
+                error && error.message ? error.message : String(error);
+
+            loadingStatus.style.color = "#ff5555";
+        }
+
+        async function startGame() {
+            try {
+                resizeCanvas();
+
+                setStatus("LOADING UNITY LOADER...");
+                await loadScriptWithFallback(loaderFile);
+
+                if (typeof createUnityInstance !== "function") {
+                    throw new Error(
+                        "Unity loader loaded, but createUnityInstance is missing."
+                    );
+                }
+
+                setStatus("DOWNLOADING GAME FILES...");
+
+                const dataParts = getParts(dataFile, 9);
+                const wasmParts = getParts(wasmFile, 5);
+
+                const [dataUrl, wasmUrl] = await Promise.all([
+                    mergeFiles(dataParts),
+                    mergeFiles(wasmParts)
+                ]);
+
+                setStatus("VERIFYING FRAMEWORK...");
+
+                const frameworkUrl = await getWorkingFileUrl(frameworkFile);
+
+                const config = {
+                    arguments: [],
+
+                    dataUrl: dataUrl,
+                    frameworkUrl: frameworkUrl,
+                    codeUrl: wasmUrl,
+
+                    streamingAssetsUrl:
+                        repoBases[0] + "StreamingAssets",
+
+                    companyName: "RynoGG",
+                    productName: "DELTATRAVELER",
+                    productVersion: "3.0.12.0111",
+
+                    matchWebGLToCanvasSize: true,
+
+                    showBanner: function (message, type) {
+                        console.warn(
+                            "Unity banner (" + type + "):",
+                            message
+                        );
+                    }
+                };
+
+                setStatus("STARTING DELTATRAVELER...");
+
+                await createUnityInstance(
+                    canvas,
+                    config,
+                    function (progress) {
+                        const percent = Math.round(progress * 100);
+                        setStatus("INITIALIZING GAME: " + percent + "%");
+                    }
+                );
+
+                loadingText.remove();
+                loadingStatus.remove();
+
+                resizeCanvas();
+
+                console.log("DELTATRAVELER loaded successfully.");
+
+            } catch (error) {
+                showError(error);
+            }
+        }
+
+        async function getWorkingFileUrl(path) {
+            let lastError;
+
+            for (const url of getFallbackUrls(path)) {
+                try {
+                    const response = await fetch(url, {
+                        cache: "no-store"
+                    });
+
+                    if (!response.ok) {
+                        throw new Error("HTTP " + response.status);
+                    }
+
+                    const buffer = await response.arrayBuffer();
+
+                    if (!buffer.byteLength) {
+                        throw new Error("Empty response");
+                    }
+
+                    console.log("Verified:", url);
+                    return url;
+
+                } catch (error) {
+                    console.warn("Framework CDN failed:", url, error);
+                    lastError = error;
+                }
+            }
+
+            throw new Error(
+                "Could not retrieve " + path +
+                ". Last error: " + lastError
+            );
+        }
+
+        window.addEventListener("pagehide", () => {
+            for (const url of blobUrls) {
+                URL.revokeObjectURL(url);
+            }
+        });
+
+        startGame();
     </script>
 </body>
+
 </html>

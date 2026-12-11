@@ -1,204 +1,627 @@
+
 <!DOCTYPE html>
 <html lang="en-us">
-  <head>
-    <base href="https://cdn.jsdelivr.net/gh/arcade-v/unity/survival_race/">
- <meta charset="utf-8">
-  <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-  <title>Survival Race</title>
-  <style>
-    html,
-    body {
-      background: #000;
-      width: 100%;
-      height: 100%;
-      overflow: visible;
-      padding: 0;
-      margin: 0;
-    }
+<head>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&display=swap"
+    rel="stylesheet"
+  >
+    <base href="https://cdn.jsdelivr.net/gh/arcade-v/unity@main/survival_race/">
 
-    div#gameContainer {
-      background: transparent !important;
-      position: absolute;
-    }
+    <meta charset="utf-8">
+    <meta name="robots" content="noindex, nofollow">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    div#gameContainer canvas {
-      position: absolute;
-    }
+    <title>Survival Race</title>
 
-    div#gameContainer canvas[data-pixel-art="true"] {
-      position: absolute;
-      image-rendering: optimizeSpeed;
-      image-rendering: -webkit-crisp-edges;
-      image-rendering: -moz-crisp-edges;
-      image-rendering: -o-crisp-edges;
-      image-rendering: crisp-edges;
-      image-rendering: -webkit-optimize-contrast;
-      image-rendering: optimize-contrast;
-      image-rendering: pixelated;
-      -ms-interpolation-mode: nearest-neighbor;
-    }
-  </style>
-  <script>
-    localStorage.setItem("savesData", JSON.stringify({}))
-  </script>
+    <style>
+        html,
+        body {
+            background: transparent;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            padding: 0;
+            margin: 0;
+        }
+
+        div#gameContainer {
+            background: transparent !important;
+            position: absolute;
+            overflow: hidden;
+        }
+
+        div#gameContainer canvas {
+            position: absolute;
+            display: block;
+            outline: none;
+        }
+
+        div#gameContainer canvas[data-pixel-art="true"] {
+            image-rendering: optimizeSpeed;
+            image-rendering: -webkit-crisp-edges;
+            image-rendering: -moz-crisp-edges;
+            image-rendering: -o-crisp-edges;
+            image-rendering: crisp-edges;
+            image-rendering: -webkit-optimize-contrast;
+            image-rendering: optimize-contrast;
+            image-rendering: pixelated;
+            -ms-interpolation-mode: nearest-neighbor;
+        }
+
+        #loading {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: transparent;
+            color: white;
+            font-family: 'Pixelify Sans', monospace !important;
+            z-index: 10;
+        }
+
+        #loading-content {
+            width: min(80%, 450px);
+            text-align: center;
+        }
+
+        #loading-bar {
+            width: 100%;
+            height: 12px;
+            margin-top: 20px;
+            background: #333;
+            overflow: hidden;
+        }
+
+        #loading-progress {
+            width: 0%;
+            height: 100%;
+            background: #7F00FF;
+            transition: width .15s linear;
+        }
+
+        #loading-status {
+            margin-top: 12px;
+            font-size: 14px;
+            overflow-wrap: anywhere;
+        }
+
+        #error-display {
+            position: fixed;
+            z-index: 20;
+            left: 0;
+            bottom: 0;
+            width: 100%;
+            padding: 12px;
+            box-sizing: border-box;
+            color: #ff5555;
+            font-family: 'Pixelify Sans', monospace !important;
+            overflow-wrap: anywhere;
+            text-align: center;
+        }
+    </style>
+
+    <script>
+        try {
+            localStorage.setItem("savesData", JSON.stringify({}));
+        } catch (error) {
+            console.warn("Could not initialize savesData:", error);
+        }
+    </script>
 </head>
 
 <body>
-  <div id="gameContainer" style="width: 1094px; height: 615px; top: 0px; left: 1px;">
-    <canvas id="unity-canvas" data-pixel-art="" width="1094" height="615" style="background: linear-gradient(to right, white, white 100%, transparent 100%, transparent) center center / 100% 1rem no-repeat; width: 1094px; height: 615px; cursor: default;"></canvas>
-      <script>
-      window.fileMergerConfig = {
-        files: [
-          { name: 'yandexBrotli.wasm.unityweb', parts: 2 },
-        ],
-        basePath: 'Build/',
-        debug: true
-      };
-    </script>
-    <script src="https://cdn.jsdelivr.net/gh/bubbls/UGS-Assets@main/merge.js"></script>
-    <script src="Build/yandexBrotli.loader.js"></script>
-    <script>
-      let myGameInstance = null;
-      let ysdk = null;
-      let player = null;
-      let leaderboard;
-      let payments = null;
-      let initGame = false;
-      let nowFullAdOpen = false;
 
-      function InitGame() {
-        console.log('Init Game Success');
-        initGame = true;
-      }
+<div id="gameContainer">
+    <canvas
+        id="unity-canvas"
+        data-pixel-art="true"
+        width="960"
+        height="540"
+        tabindex="-1"
+    ></canvas>
+</div>
 
-      function FullAdShow() {}
+<div id="loading">
+    <div id="loading-content">
+        <div id="loading-status">Loading Survival Race...</div>
+        <div id="loading-bar">
+            <div id="loading-progress"></div>
+        </div>
+    </div>
+</div>
 
-      function RewardedShow(id) {}
+<div id="error-display"></div>
 
-      function StickyAdActivity(show) {}
+<script>
+    const GITHUB_REPO = "arcade-v/unity";
+    const GITHUB_BRANCH = "main";
+    const GAME_FOLDER = "survival_race";
 
-      function InitPayments() {}
+    const repoBases = [
+        `https://cdn.jsdelivr.net/gh/${GITHUB_REPO}@${GITHUB_BRANCH}/${GAME_FOLDER}/`,
+        `https://fastly.jsdelivr.net/gh/${GITHUB_REPO}@${GITHUB_BRANCH}/${GAME_FOLDER}/`,
+        `https://testingcf.jsdelivr.net/gh/${GITHUB_REPO}@${GITHUB_BRANCH}/${GAME_FOLDER}/`,
+        `https://gcore.jsdelivr.net/gh/${GITHUB_REPO}@${GITHUB_BRANCH}/${GAME_FOLDER}/`,
+        `https://raw.githack.com/${GITHUB_REPO}/${GITHUB_BRANCH}/${GAME_FOLDER}/`,
+        `https://raw.githubusercontent.com/${GITHUB_REPO}/refs/heads/${GITHUB_BRANCH}/${GAME_FOLDER}/`
+    ];
 
-      function BuyPayments(id) {}
-      let callCount_GetPayments = 0;
+    const WASM_FILENAME = "yandexBrotli.wasm.unityweb";
+    const WASM_PARTS = 2;
 
-      function GetPayments() {}
+    let canvas = document.querySelector("#unity-canvas");
+    const container = document.querySelector("#gameContainer");
+    const loading = document.querySelector("#loading");
+    const loadingStatus = document.querySelector("#loading-status");
+    const loadingProgress = document.querySelector("#loading-progress");
+    const errorDisplay = document.querySelector("#error-display");
 
-      function ConsumePurchase(id) {}
+    let myGameInstance = null;
+    let gameInstance = null;
 
-      function ConsumePurchases() {}
+    let unityStarting = false;
+    let unityLoaded = false;
 
-      function InitLeaderboard() {}
-
-      function SetLeaderboardScores(_name, score) {}
-
-      function GetLeaderboardScores(nameLB, maxPlayers, quantityTop, quantityAround, photoSize, auth) {}
-
-      function EntriesLB(res, maxPlayers, photoSize) {
-        let LeaderboardEntriesText = 'no data';
-        let playersCount = 0;
-        let ranks = new Array(playersCount);
-        let photos = new Array(playersCount);
-        let mames = new Array(playersCount);
-        let scores = new Array(playersCount);
-        let uniqueIDs = new Array(playersCount);
-        let jsonPlayers = {
-          "entries": LeaderboardEntriesText,
-          "ranks": null,
-          "photos": photos,
-          "names": mames,
-          "scores": scores,
-          "uniqueIDs": uniqueIDs
-        };
-        return jsonPlayers;
-      }
-
-      function Review() {}
-
-      function PromptShow() {}
-
-      function PaintRBT(rbt) {}
-
-      function StaticRBTDeactivate() {}
-      var cloudSaves = 'noData';
-
-      function SaveCloud(jsonData, flush) {}
-
-      function LoadCloud(sendback) {}
-      var environmentData = 'null';
-
-      function RequestingEnvironmentData(sendback) {}
-      var playerData = 'noData';
-
-      function InitPlayer(sendback) {}
-
-      function NotAuthorized() {
-        let authJson = {
-          "playerAuth": "rejected",
-          "playerName": "unauthorized",
-          "playerId": "unauthorized",
-          "playerPhoto": "null"
-        };
-        return JSON.stringify(authJson);
-      }
-
-      function OpenAuthDialog() {}
-      var canvas = document.querySelector("#unity-canvas");
-      var config = {
+    const blobUrls = [];
+    const config = {
         dataUrl: "Build/yandexBrotli.data.unityweb",
         frameworkUrl: "Build/yandexBrotli.framework.js.unityweb",
         codeUrl: "Build/yandexBrotli.wasm.unityweb",
-        streamingAssetsUrl: "https://cdn.jsdelivr.net/gh/arcade-v/unity/survival_race/                StreamingAssets",
+
+        streamingAssetsUrl: repoBases[0] + "StreamingAssets",
+
         companyName: "Survival",
         productName: "Survival Race",
-        productVersion: "0.0.15",
-      };
-      var scaleToFit;
-      try {
+        productVersion: "0.0.15"
+    };
+
+    let scaleToFit = true;
+
+    try {
         scaleToFit = !!JSON.parse("true");
-      } catch (e) {
+    } catch (e) {
         scaleToFit = true;
-      }
+    }
 
-      function progressHandler(progress) {
-        var percent = progress * 100 + '%';
-        canvas.style.background = 'linear-gradient(to right, white, white ' + percent + ', transparent ' + percent + ', transparent) no-repeat center';
-        canvas.style.backgroundSize = '100% 1rem';
-      }
+    function showError(error) {
+        console.error("Survival Race loading error:", error);
 
-      function onResize() {
-        var container = canvas.parentElement;
-        var w;
-        var h;
-        if (scaleToFit) {
-          w = window.innerWidth;
-          h = window.innerHeight;
-          var r = 540 / 960;
-          if (w * r > window.innerHeight) {
-            w = Math.min(w, Math.ceil(h / r));
-          }
-          h = Math.floor(w * r);
-        } else {
-          w = 960;
-          h = 540;
+        loading.style.display = "flex";
+
+        loadingStatus.textContent = "Loading failed";
+
+        errorDisplay.textContent =
+            error && error.message
+                ? error.message
+                : String(error);
+    }
+
+    function getFallbackUrls(path) {
+        return repoBases.map(base => base + path);
+    }
+
+    async function fetchWithFallback(path) {
+        let lastError;
+
+        for (const url of getFallbackUrls(path)) {
+            try {
+                const response = await fetch(url, {
+                    method: "GET",
+                    cache: "no-store"
+                });
+
+                if (!response.ok) {
+                    throw new Error("HTTP " + response.status);
+                }
+
+                console.log("Using CDN:", url);
+
+                return {
+                    url: url,
+                    response: response
+                };
+
+            } catch (error) {
+                console.warn("CDN failed:", url, error);
+                lastError = error;
+            }
         }
-        container.style.width = canvas.style.width = w + "px";
-        container.style.height = canvas.style.height = h + "px";
-        container.style.top = Math.floor((window.innerHeight - h) / 2) + "px";
-        container.style.left = Math.floor((window.innerWidth - w) / 2) + "px";
-      }
-      var gameInstance;
-      createUnityInstance(canvas, config, progressHandler).then(function(instance) {
-        canvas = instance.Module.canvas;
-        onResize();
-        gameInstance = instance;
-      });
-      window.addEventListener('resize', onResize);
-      onResize();
-    </script>
-  </div>
+
+        throw new Error(
+            "All CDN mirrors failed for " + path +
+            ". Last error: " + lastError
+        );
+    }
+
+    async function verifyFile(path) {
+        const result = await fetchWithFallback(path);
+
+        // Cancel the response body. Unity will download the file itself.
+        if (result.response.body) {
+            await result.response.body.cancel().catch(() => {});
+        }
+
+        return result.url;
+    }
+
+    async function loadScriptWithFallback(path) {
+        let lastError;
+
+        for (const url of getFallbackUrls(path)) {
+            try {
+                await new Promise((resolve, reject) => {
+                    const script = document.createElement("script");
+
+                    script.src = url;
+                    script.async = true;
+
+                    script.onload = resolve;
+
+                    script.onerror = () => {
+                        script.remove();
+                        reject(new Error("Failed to load " + url));
+                    };
+
+                    document.head.appendChild(script);
+                });
+
+                console.log("Loaded script:", url);
+
+                return url;
+
+            } catch (error) {
+                console.warn("Script CDN failed:", url, error);
+                lastError = error;
+            }
+        }
+
+        throw lastError || new Error("Could not load " + path);
+    }
+    async function loadWasmParts() {
+        const parts = [];
+
+        for (let i = 1; i <= WASM_PARTS; i++) {
+            const partName = WASM_FILENAME + ".part" + i;
+
+            loadingStatus.textContent =
+                `Downloading WASM part ${i}/${WASM_PARTS}...`;
+
+            let lastError;
+            let loaded = false;
+
+            for (const url of getFallbackUrls("Build/" + partName)) {
+                try {
+                    const response = await fetch(url, {
+                        method: "GET",
+                        cache: "no-store"
+                    });
+
+                    if (!response.ok) {
+                        throw new Error("HTTP " + response.status);
+                    }
+
+                    const data = await response.arrayBuffer();
+
+                    if (!data.byteLength) {
+                        throw new Error("Empty WASM part");
+                    }
+
+                    parts.push(data);
+
+                    console.log(
+                        `Loaded WASM part ${i}/${WASM_PARTS}:`,
+                        url,
+                        data.byteLength,
+                        "bytes"
+                    );
+
+                    loaded = true;
+                    break;
+
+                } catch (error) {
+                    console.warn(
+                        "WASM part CDN failed:",
+                        url,
+                        error
+                    );
+
+                    lastError = error;
+                }
+            }
+
+            if (!loaded) {
+                throw new Error(
+                    `Could not load ${partName}. Last error: ${lastError}`
+                );
+            }
+        }
+
+        loadingStatus.textContent = "Combining WASM parts...";
+
+        const mergedWasm = new Blob(parts, {
+            type: "application/octet-stream"
+        });
+
+        if (!mergedWasm.size) {
+            throw new Error("Merged WASM file is empty.");
+        }
+
+        const wasmUrl = URL.createObjectURL(mergedWasm);
+
+        blobUrls.push(wasmUrl);
+
+        console.log(
+            "Merged WASM:",
+            mergedWasm.size,
+            "bytes"
+        );
+
+        return wasmUrl;
+    }
+
+    function progressHandler(progress) {
+        const percent = progress * 100;
+
+        loadingProgress.style.width = percent + "%";
+
+        loadingStatus.textContent =
+            "Loading Survival Race... " +
+            Math.round(percent) + "%";
+    }
+
+    function onResize() {
+        let w;
+        let h;
+
+        if (scaleToFit) {
+            w = window.innerWidth;
+            h = window.innerHeight;
+
+            const ratio = 540 / 960;
+
+            if (w * ratio > window.innerHeight) {
+                w = Math.min(w, Math.ceil(h / ratio));
+            }
+
+            h = Math.floor(w * ratio);
+
+        } else {
+            w = 960;
+            h = 540;
+        }
+
+        container.style.width = w + "px";
+        container.style.height = h + "px";
+
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+
+        container.style.top =
+            Math.floor((window.innerHeight - h) / 2) + "px";
+
+        container.style.left =
+            Math.floor((window.innerWidth - w) / 2) + "px";
+    }
+
+    window.addEventListener("resize", onResize);
+
+    onResize();
+
+    let ysdk = null;
+    let player = null;
+    let leaderboard;
+    let payments = null;
+
+    let initGame = false;
+    let nowFullAdOpen = false;
+
+    function InitGame() {
+        console.log("Init Game Success");
+        initGame = true;
+    }
+
+    function FullAdShow() {}
+
+    function RewardedShow(id) {}
+
+    function StickyAdActivity(show) {}
+
+    function InitPayments() {}
+
+    function BuyPayments(id) {}
+
+    let callCount_GetPayments = 0;
+
+    function GetPayments() {}
+
+    function ConsumePurchase(id) {}
+
+    function ConsumePurchases() {}
+
+    function InitLeaderboard() {}
+
+    function SetLeaderboardScores(_name, score) {}
+
+    function GetLeaderboardScores(
+        nameLB,
+        maxPlayers,
+        quantityTop,
+        quantityAround,
+        photoSize,
+        auth
+    ) {}
+
+    function EntriesLB(res, maxPlayers, photoSize) {
+        let LeaderboardEntriesText = "no data";
+        let playersCount = 0;
+
+        let ranks = new Array(playersCount);
+        let photos = new Array(playersCount);
+        let names = new Array(playersCount);
+        let scores = new Array(playersCount);
+        let uniqueIDs = new Array(playersCount);
+
+        let jsonPlayers = {
+            entries: LeaderboardEntriesText,
+            ranks: null,
+            photos: photos,
+            names: names,
+            scores: scores,
+            uniqueIDs: uniqueIDs
+        };
+
+        return jsonPlayers;
+    }
+
+    function Review() {}
+
+    function PromptShow() {}
+
+    function PaintRBT(rbt) {}
+
+    function StaticRBTDeactivate() {}
+
+    var cloudSaves = "noData";
+
+    function SaveCloud(jsonData, flush) {}
+
+    function LoadCloud(sendback) {}
+
+    var environmentData = "null";
+
+    function RequestingEnvironmentData(sendback) {}
+
+    var playerData = "noData";
+
+    function InitPlayer(sendback) {}
+
+    function NotAuthorized() {
+        let authJson = {
+            playerAuth: "rejected",
+            playerName: "unauthorized",
+            playerId: "unauthorized",
+            playerPhoto: "null"
+        };
+
+        return JSON.stringify(authJson);
+    }
+
+    function OpenAuthDialog() {}
+
+    async function initializeUnity() {
+        if (
+            unityStarting ||
+            unityLoaded ||
+            myGameInstance !== null
+        ) {
+            return;
+        }
+
+        unityStarting = true;
+
+        try {
+            loading.style.display = "flex";
+            errorDisplay.textContent = "";
+
+            loadingStatus.textContent =
+                "Checking Unity build files...";
+
+            console.log("Checking Unity build files...");
+
+            const [dataUrl, frameworkUrl] = await Promise.all([
+                verifyFile("Build/yandexBrotli.data.unityweb"),
+                verifyFile("Build/yandexBrotli.framework.js.unityweb")
+            ]);
+
+            config.dataUrl = dataUrl;
+            config.frameworkUrl = frameworkUrl;
+
+            // Merge the two split WASM files.
+            config.codeUrl = await loadWasmParts();
+
+            // Use the directory of the successfully loaded loader.
+            config.streamingAssetsUrl =
+                loaderBase + "StreamingAssets";
+
+            loadingStatus.textContent =
+                "Starting Survival Race...";
+
+            console.log("Starting Unity:", config);
+
+            const instance = await createUnityInstance(
+                canvas,
+                config,
+                progressHandler
+            );
+
+            myGameInstance = instance;
+            gameInstance = instance;
+
+            unityLoaded = true;
+            unityStarting = false;
+
+            canvas = instance.Module.canvas;
+
+            onResize();
+
+            loading.style.display = "none";
+
+            console.log("Survival Race loaded successfully.");
+
+        } catch (error) {
+            unityStarting = false;
+            showError(error);
+        }
+    }
+
+    let loaderBase = repoBases[0];
+
+    async function bootstrap() {
+        try {
+            loadingStatus.textContent =
+                "Loading Unity loader...";
+
+            // Try each loader mirror until one succeeds.
+            const loaderUrl = await loadScriptWithFallback(
+                "Build/yandexBrotli.loader.js"
+            );
+
+            // Determine which mirror supplied the loader.
+            loaderBase = loaderUrl.substring(
+                0,
+                loaderUrl.lastIndexOf("Build/")
+            );
+
+            config.streamingAssetsUrl =
+                loaderBase + "StreamingAssets";
+
+            if (typeof createUnityInstance !== "function") {
+                throw new Error(
+                    "Unity loader loaded, but createUnityInstance is unavailable."
+                );
+            }
+
+            console.log("Unity loader ready:", loaderUrl);
+
+            // Start the game only after the loader is ready.
+            initializeUnity();
+
+        } catch (error) {
+            showError(error);
+        }
+    }
+
+    window.addEventListener("pagehide", () => {
+        for (const url of blobUrls) {
+            URL.revokeObjectURL(url);
+        }
+    });
+
+    bootstrap();
+</script>
 
 </body>
-
 </html>

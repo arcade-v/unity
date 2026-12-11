@@ -1,17 +1,225 @@
-<html><head>
-    <title></title>
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <script id="gamedistribution-jssdk" src=""></script><script </script>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tunnel Rush</title>
 
-    </script>
-<body marginwidth="0" marginheight="0" style="width: 764px; height: 495px;">
-<script type="text/javascript">
-</script><link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/arcade-v/unity/tunnel_rush/style.css">
-<script src="https://cdn.jsdelivr.net/gh/arcade-v/unity/tunnel_rush/UnityProgress.js"></script>
-    <script src="https://cdn.jsdelivr.net/gh/arcade-v/unity/tunnel_rush/unityloader49.js"></script>
-    <script>
-      var gameInstance = UnityLoader.instantiate("gameContainer", "https://cdn.jsdelivr.net/gh/arcade-v/unity/tunnel_rush/tunnel-rush_v9.json", {onProgress: UnityProgress,Module:{onRuntimeInitialized: function() {UnityProgress(gameInstance, "complete")}}});
-    </script>
+    <style>
+        html, body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: transparent;
+            touch-action: none;
+        }
+
+        .webgl-content {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            border: 0;
+            background: #000;
+            overflow: hidden;
+        }
+
+        #gameContainer canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border: 0;
+            outline: none;
+        }
+
+        #loading-error {
+            display: none;
+            position: fixed;
+            z-index: 100;
+            inset: auto 5% 5%;
+            max-height: 80%;
+            overflow: auto;
+            padding: 16px;
+            color: white;
+            background: #251010;
+            border: 1px solid #a33;
+            border-radius: 8px;
+            font: 14px/1.5 monospace;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+    </style>
+</head>
+
+<body>
+
     <div class="webgl-content">
-        <div id="gameContainer" style="width: 100vw; height: 100vh; padding: 0px; margin: 0px; border: 0px; position: relative; background: rgb(128, 128, 128);"><canvas id="#canvas" style="cursor: default;" width="764" height="495"></canvas><div class="logo Dark" style="display: none;"></div><div class="progress Dark" style="display: none;"><div class="empty" style="width: 0%;"></div><div class="full" style="width: 100%;"></div></div><div class="text" style="display: none;"></div></div>
- </div></body></html>
+        <div id="gameContainer"></div>
+    </div>
+
+    <div id="loading-error"></div>
+
+    <script>
+    (() => {
+        "use strict";
+
+        const repoBases = [
+            "https://cdn.jsdelivr.net/gh/arcade-v/unity/tunnel_rush/",
+            "https://fastly.jsdelivr.net/gh/arcade-v/unity/tunnel_rush/",
+            "https://testingcf.jsdelivr.net/gh/arcade-v/unity/tunnel_rush/",
+            "https://gcore.jsdelivr.net/gh/arcade-v/unity/tunnel_rush/",
+            "https://raw.githack.com/arcade-v/unity/main/tunnel_rush/",
+            "https://raw.githubusercontent.com/arcade-v/unity/main/tunnel_rush/",
+            "https://cdn.statically.io/gh/arcade-v/unity/tunnel_rush/"
+        ];
+
+        const loaderFile = "unityloader49.js";
+        const progressFile = "UnityProgress.js";
+        const configFile = "tunnel-rush_v9.json";
+
+        const container = document.getElementById("gameContainer");
+        const errorBox = document.getElementById("loading-error");
+
+        let gameInstance = null;
+        let activeBase = repoBases[0];
+
+        function showError(error) {
+            console.error("Tunnel Rush loading error:", error);
+
+            errorBox.textContent =
+                "Unable to load Tunnel Rush.\n\n" +
+                (error?.stack || error?.message || String(error));
+
+            errorBox.style.display = "block";
+        }
+
+
+        function resizeGame() {
+            container.style.width = window.innerWidth + "px";
+            container.style.height = window.innerHeight + "px";
+
+            if (gameInstance && typeof gameInstance.Module !== "undefined") {
+                const canvas = container.querySelector("canvas");
+
+                if (canvas) {
+                    canvas.style.width = "100%";
+                    canvas.style.height = "100%";
+                }
+            }
+        }
+
+        window.addEventListener("resize", resizeGame);
+        window.addEventListener("orientationchange", resizeGame);
+
+        resizeGame();
+
+
+        function loadScriptWithFallback(filename) {
+            let lastError;
+
+            return (async () => {
+                for (const base of repoBases) {
+                    const url = base + filename;
+
+                    try {
+                        await new Promise((resolve, reject) => {
+                            const script = document.createElement("script");
+
+                            script.src = url;
+                            script.onload = () => resolve();
+                            script.onerror = () => {
+                                script.remove();
+                                reject(new Error("Failed to load: " + url));
+                            };
+
+                            document.head.appendChild(script);
+                        });
+
+                        console.log("Loaded:", url);
+                        activeBase = base;
+                        return;
+                    } catch (error) {
+                        console.warn("CDN failed:", url, error);
+                        lastError = error;
+                    }
+                }
+
+                throw lastError || new Error(
+                    "All CDN sources failed for " + filename
+                );
+            })();
+        }
+        async function startGame() {
+            // UnityProgress depends on the Unity loader API,
+            // so load the loader first.
+            await loadScriptWithFallback(loaderFile);
+
+            if (typeof UnityLoader === "undefined") {
+                throw new Error("UnityLoader was not initialized.");
+            }
+
+            await loadScriptWithFallback(progressFile);
+
+            if (typeof UnityProgress !== "function") {
+                throw new Error("UnityProgress was not initialized.");
+            }
+
+            const configUrl = activeBase + configFile;
+
+            console.log("Loading game configuration:", configUrl);
+
+            gameInstance = UnityLoader.instantiate(
+                "gameContainer",
+                configUrl,
+                {
+                    onProgress: UnityProgress,
+                    Module: {
+                        onRuntimeInitialized: function() {
+                            UnityProgress(gameInstance, "complete");
+                            console.log("Tunnel Rush loaded successfully.");
+                        }
+                    }
+                }
+            );
+
+            resizeGame();
+        }
+
+        function focusGame() {
+            window.focus();
+
+            const canvas = container.querySelector("canvas");
+
+            if (canvas) {
+                canvas.focus();
+            }
+        }
+
+        window.addEventListener("pointerdown", focusGame);
+        window.addEventListener("touchstart", focusGame);
+
+        document.addEventListener("contextmenu", event => {
+            event.preventDefault();
+        });
+
+        startGame().catch(showError);
+
+    })();
+    </script>
+
+</body>
+</html>
